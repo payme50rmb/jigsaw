@@ -1,28 +1,33 @@
-package friendly
+package modules
 
 import (
 	"context"
-	"github.com/payme50rmb/jigsaw/contract"
-	"github.com/payme50rmb/jigsaw/pkg/logger"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/payme50rmb/jigsaw/contract"
+	"github.com/payme50rmb/jigsaw/pkg/logger"
 )
 
 type Signal struct {
-	c   contract.Core
+	c   contract.C
 	log logger.Logger
 }
 
-func NewSignal(monica contract.Core) *Signal {
+func NewSignal() *Signal {
 	return &Signal{
-		c:   monica,
-		log: logger.New("init", "Signal"),
+		log: logger.New("init", "pkg.modules.signal"),
 	}
 }
 
-func (m *Signal) Name() string {
-	return "default.modules.signal"
+func (m *Signal) Name() contract.ModuleName {
+	return "pkg.modules.signal"
+}
+
+func (m *Signal) Apply(c contract.C) error {
+	m.c = c
+	return nil
 }
 
 func (m *Signal) Run(ctx context.Context) error {
@@ -31,9 +36,15 @@ func (m *Signal) Run(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		m.log.Info("receive signal from context, shutting down")
-		return m.c.Close()
+		m.c.Close()
+		return nil
 	case sign := <-ch:
 		m.log.F("signal", sign).Info("receive signal from os, shutting down")
-		return m.c.Close()
+		m.c.Close()
+		return nil
 	}
+}
+
+func (m *Signal) Sort() int {
+	return 9999
 }

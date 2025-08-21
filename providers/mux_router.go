@@ -1,13 +1,12 @@
-package friendly
+package providers
 
 import (
 	"context"
 	"errors"
-	"github.com/payme50rmb/jigsaw/contract"
-	"github.com/payme50rmb/jigsaw/pkg/logger"
 	"net/http"
 
 	"github.com/gorilla/mux"
+	"github.com/payme50rmb/jigsaw/contract"
 	"github.com/spf13/viper"
 )
 
@@ -20,31 +19,27 @@ type MuxRouterConfig struct {
 }
 
 type MuxRouterProvider struct {
-	c        contract.Core
-	log      logger.Logger
 	server   *http.Server
 	router   *mux.Router
 	isClosed bool
 	done     chan struct{}
 }
 
-func NewMuxRouterProvider(c contract.Core) *MuxRouterProvider {
+func NewMuxRouterProvider() *MuxRouterProvider {
 	return &MuxRouterProvider{
-		c:    c,
-		log:  logger.New(),
 		done: make(chan struct{}),
 	}
 }
 
 func (p *MuxRouterProvider) Name() contract.ModuleName {
-	return "default.providers.muxRouter"
+	return "jigsaw.providers.MuxRouterProvider"
 }
 
-func (p *MuxRouterProvider) Apply(ctx context.Context) error {
+func (p *MuxRouterProvider) Apply(c contract.C) error {
 	if p.router == nil {
 		p.router = mux.NewRouter()
 	}
-	for _, module := range p.c.Modules() {
+	for _, module := range c.Modules() {
 		if m, ok := module.(UseMuxRouter); ok {
 			m.UseMuxRouter(p.router)
 		}
@@ -65,28 +60,31 @@ func (p *MuxRouterProvider) Run(ctx context.Context) error {
 		Addr:    cfg.Addr,
 		Handler: p.router,
 	}
+	errCh := make(chan error)
 	go func() {
-		p.log.F("addr", cfg.Addr).Info("the MuxRouterProvider is start")
 		if err := p.server.ListenAndServe(); err != nil {
-			p.log.F("addr", cfg.Addr).Error("ListenAndServe failed", err)
-			p.done <- struct{}{}
+			errCh <- err
+			return
 		}
+		p.done <- struct{}{}
 	}()
 	for {
 		select {
+		case e := <-errCh:
+			return e
 		case <-ctx.Done():
-			p.log.F("addr", cfg.Addr).Info("the MuxRouterProvider is close by ctx")
-			return p.Close()
+			p.Close()
+			return nil
 		case <-p.done:
-			p.log.F("addr", cfg.Addr).Info("the MuxRouterProvider is close by done")
-			return p.Close()
+			p.Close()
+			return nil
 		}
 	}
 }
 
-func (p *MuxRouterProvider) Close() error {
+func (p *MuxRouterProvider) Close() {
 	if p.isClosed {
-		return nil
+		return
 	}
 	defer func() {
 		p.isClosed = true
@@ -94,5 +92,4 @@ func (p *MuxRouterProvider) Close() error {
 	if p.server != nil {
 		_ = p.server.Close()
 	}
-	return nil
 }

@@ -1,21 +1,42 @@
 package logger
 
-import "fmt"
+import (
+	"fmt"
+)
+
+var _Default Logger
+
+func Default() Logger {
+	if _Default == nil {
+		_Default = New()
+	}
+	return _Default
+}
+
+// New create a logger with kvs
+// kvs must be even
+func New(kvs ...any) Logger {
+	l, err := NewZapLogger()
+	if err != nil {
+		panic(err)
+	}
+	return l.W(kvs...)
+}
 
 func Info(msg string, kvs ...any) {
-	New(kvs...).Info(msg)
+	Default().W(kvs...).Info(msg)
 }
 
 func Error(msg string, err error, kvs ...any) {
-	New(kvs...).Error(msg, err)
+	Default().W(kvs...).Error(msg, err)
 }
 
 func Debug(msg string, kvs ...any) {
-	New(kvs...).Debug(msg)
+	Default().W(kvs...).Debug(msg)
 }
 
 func Warn(msg string, kvs ...any) {
-	New(kvs...).Warn(msg)
+	Default().W(kvs...).Warn(msg)
 }
 
 func Errorf(format string, a ...any) {

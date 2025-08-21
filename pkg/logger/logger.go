@@ -1,116 +1,106 @@
 package logger
 
 import (
-	"fmt"
-	"strings"
-	"time"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 )
 
-func Default() Logger {
-	return New()
+type ZapLogger struct {
+	zapLogger *zap.SugaredLogger
 }
 
-// New create a logger with kvs
-// kvs must be even
-func New(kvs ...any) Logger {
-	l := &logger{
-		kvs: make([]kv, 0),
+func asZapLevel(level string) zapcore.Level {
+	switch level {
+	case "debug":
+		return zap.DebugLevel
+	case "info":
+		return zap.InfoLevel
+	case "warn":
+		return zap.WarnLevel
+	case "error":
+		return zap.ErrorLevel
 	}
-	if len(kvs) == 0 {
-		return l
+	return zap.InfoLevel
+}
+
+func asZapEncoding(format string) string {
+	switch format {
+	case "json":
+		return "json"
+	case "console":
+		return "console"
+	case "text":
+		return "console"
 	}
-	if len(kvs)%2 != 0 {
-		panic("kvs must be even")
+	return "json"
+}
+
+func NewZapLogger() (Logger, error) {
+	cfg := GetConfig()
+	var outputPaths []string
+	if cfg.Output != "file" {
+		outputPaths = []string{cfg.Output}
+	} else {
+		outputPaths = []string{cfg.FilePath}
 	}
-	for i := 0; i < len(kvs); i += 2 {
-		l.kvs = append(l.kvs, kv{Key: kvs[i].(string), Value: kvs[i+1]})
+	config := zap.Config{
+		Level:       zap.NewAtomicLevelAt(asZapLevel(cfg.Level)),
+		Development: false,
+		Sampling: &zap.SamplingConfig{
+			Initial:    100,
+			Thereafter: 100,
+		},
+		Encoding: asZapEncoding(cfg.Format),
+		EncoderConfig: zapcore.EncoderConfig{
+			TimeKey:        "ts",
+			LevelKey:       "level",
+			NameKey:        "logger",
+			CallerKey:      "caller",
+			FunctionKey:    zapcore.OmitKey,
+			MessageKey:     "msg",
+			StacktraceKey:  "stacktrace",
+			LineEnding:     zapcore.DefaultLineEnding,
+			EncodeLevel:    zapcore.CapitalLevelEncoder,
+			EncodeTime:     zapcore.TimeEncoderOfLayout("2006-01-02 15:04:05"),
+			EncodeDuration: zapcore.SecondsDurationEncoder,
+			EncodeCaller:   zapcore.ShortCallerEncoder,
+		},
+		OutputPaths:       outputPaths,
+		ErrorOutputPaths:  outputPaths,
+		DisableCaller:     true,
+		DisableStacktrace: true,
 	}
-	return l
-}
-
-type Logger interface {
-	Debug(msg string)
-	Info(msg string)
-	Warn(msg string)
-	Error(msg string, err error)
-	Log(level string, msg string)
-	F(key string, value interface{}) Logger
-}
-
-type kv struct {
-	Key   string
-	Value any
-}
-
-type kvs []kv
-
-func (k kvs) String() string {
-	var b strings.Builder
-	for _, kv := range k {
-		b.WriteString(fmt.Sprintf("%s=%v,", kv.Key, kv.Value))
+	zaplogger, err := config.Build()
+	if err != nil {
+		return nil, err
 	}
-	s := b.String()
-	if len(s) > 0 {
-		s = s[:len(s)-1]
-	}
-	return s
+	return &ZapLogger{zapLogger: zaplogger.Sugar()}, nil
 }
 
-func (k kvs) Map() map[string]interface{} {
-	m := make(map[string]interface{})
-	for _, _kv := range k {
-		m[_kv.Key] = _kv.Value
-	}
-	return m
+func (l *ZapLogger) Debug(msg string) {
+	l.zapLogger.Debug(msg)
 }
 
-func (k kvs) Json() string {
-	var _kvs = make([]string, 0)
-	for _, _kv := range k {
-		_kvs = append(_kvs, fmt.Sprintf("\"%s\":\"%v\"", _kv.Key, _kv.Value))
-	}
-	return fmt.Sprintf("{%s}", strings.Join(_kvs, ","))
+func (l *ZapLogger) Info(msg string) {
+	l.zapLogger.Info(msg)
 }
 
-type logger struct {
-	kvs []kv
+func (l *ZapLogger) Warn(msg string) {
+	l.zapLogger.Warn(msg)
 }
 
-func (l *logger) Debug(msg string) {
-	l.Log("debug", msg)
+func (l *ZapLogger) Error(msg string, err error) {
+	l.zapLogger.With("error", err).Error(msg)
 }
 
-func (l *logger) Info(msg string) {
-	l.Log("info", msg)
+func (l *ZapLogger) Log(level string, msg string) {
+	l.zapLogger.Log(asZapLevel(level), msg)
 }
 
-func (l *logger) Warn(msg string) {
-	l.Log("warn", msg)
+func (l *ZapLogger) F(key string, value any) Logger {
+	return &ZapLogger{zapLogger: l.zapLogger.With(key, value)}
 }
 
-func (l *logger) Error(msg string, err error) {
-	if err == nil {
-		l.Log("error", msg)
-		return
-	}
-	l.F("error", err).Log("error", msg)
-}
-
-func (l *logger) Log(level string, msg string) {
-	if !printable(level) {
-		return
-	}
-	pmsg := make(kvs, 0)
-	pmsg = append(pmsg, kv{Key: "level", Value: strings.ToUpper(level)})
-	pmsg = append(pmsg, kv{Key: "msg", Value: msg})
-	pmsg = append(pmsg, kv{Key: "ts", Value: time.Now().Format("2006-01-02 15:04:05")})
-	pmsg = append(pmsg, l.kvs...)
-	printTo(pmsg)
-}
-
-func (l *logger) F(key string, value any) Logger {
-	_l := &logger{kvs: make([]kv, 0)}
-	_l.kvs = append(_l.kvs, l.kvs...)
-	_l.kvs = append(_l.kvs, kv{Key: key, Value: value})
-	return _l
+func (l *ZapLogger) W(kvs ...any) Logger {
+	return &ZapLogger{zapLogger: l.zapLogger.With(kvs...)}
 }

@@ -2,25 +2,93 @@ package jigsaw
 
 import (
 	"context"
-	"github.com/oklog/run"
-	"github.com/payme50rmb/jigsaw/contract"
-	"github.com/payme50rmb/jigsaw/pkg/logger"
 	"reflect"
+	"sync"
+
+	"github.com/payme50rmb/jigsaw/contract"
 )
 
 type C struct {
-	modules map[string]contract.Module
-	g       *run.Group
-	log     logger.Logger
-	root    contract.Runnable
-	applied bool
+	modules sync.Map
+	rooter  contract.Rooter
 }
 
-func (c *C) Modules() map[string]contract.Module {
-	return c.modules
+func (c *C) Modules() []contract.Module {
+	modules := make([]contract.Module, 0)
+	c.modules.Range(func(key, value interface{}) bool {
+		modules = append(modules, value.(contract.Module))
+		return true
+	})
+	return NewModules(modules).Sorted()
 }
 
 func (c *C) Register(module contract.Module) {
+	name := moduleName(module)
+	if _, ok := c.modules.Load(name); ok {
+		panic("module " + name + " duplicated")
+	}
+	if initer, isIniter := module.(contract.Initer); isIniter {
+		panicIf(initer.Init())
+	}
+	c.modules.Store(name, module)
+}
+
+func (c *C) Run(ctx context.Context) error {
+	panicIf(c.rooter.Apply(c))
+	panicIf(c.Apply(nil))
+	return c.rooter.Run(ctx)
+}
+
+func (c *C) Close() {
+	wg := sync.WaitGroup{}
+	for _, module := range c.Modules() {
+		closer, isCloser := module.(contract.Closer)
+		if !isCloser {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			closer.Close()
+			wg.Done()
+		}()
+	}
+	wg.Wait()
+	c.rooter.Close()
+}
+
+func (c *C) Init() error {
+	for _, module := range c.Modules() {
+		if initer, isIniter := module.(contract.Initer); isIniter {
+			err := initer.Init()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (c *C) Apply(_ contract.C) error {
+	for _, module := range c.Modules() {
+		applier, ok := module.(contract.Provider)
+		if !ok {
+			continue
+		}
+		err := applier.Apply(c)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func panicIf(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func moduleName(module contract.Module) string {
 	name := ""
 	if mt, ok := module.(contract.Nameable); ok {
 		name = string(mt.Name())
@@ -28,84 +96,5 @@ func (c *C) Register(module contract.Module) {
 		typ := reflect.TypeOf(module).Elem()
 		name = typ.String()
 	}
-	if _, ok := c.modules[name]; ok {
-		c.log.F("module", name).Error("module name duplicated", nil)
-		return
-	}
-	if mt, ok := module.(contract.Initable); ok {
-		if err := mt.Init(); err != nil {
-			c.log.F("module", name).Error("init module failed", err)
-			return
-		}
-	}
-	c.modules[name] = module
-	if r, ok := module.(contract.Rootable); ok {
-		if c.root == nil {
-			c.root = r.Root(c)
-		} else {
-			panic("root module has been set")
-		}
-	}
-}
-
-func (c *C) Run(ctx context.Context) error {
-	if c.root == nil {
-		return c.RunAsRoot(ctx)
-	}
-	c.apply(ctx)
-	return c.root.Run(ctx)
-}
-
-func (c *C) RunAsRoot(ctx context.Context) error {
-	c.apply(ctx)
-	return c.g.Run()
-}
-
-func (c *C) Close() error {
-	for s, module := range c.modules {
-		if m, ok := module.(contract.Closer); ok {
-			c.log.F("module", s).Error("the module is closed by close", nil)
-			_ = m.Close()
-		}
-	}
-	return nil
-}
-
-func (c *C) apply(ctx context.Context) {
-	defer func() {
-		c.applied = true
-	}()
-	if c.applied {
-		return
-	}
-
-	// Register all providers
-	ps := make([]contract.Provider, 0)
-	for _, module := range c.modules {
-		if p, ok := module.(contract.Provider); ok {
-			ps = append(ps, p)
-		}
-	}
-	for _, p := range ps {
-		if err := p.Apply(ctx); err != nil {
-			c.log.Error("apply provider failed", err)
-		}
-	}
-
-	// Collect all runnable modules
-	for s, module := range c.modules {
-		if r, ok := module.(contract.Runnable); ok {
-			// skip rootable module
-			if _, isRootable := module.(contract.Rootable); isRootable {
-				continue
-			}
-			_ctx, cancel := context.WithCancel(ctx)
-			c.g.Add(func() error {
-				return r.Run(_ctx)
-			}, func(err error) {
-				cancel()
-				c.log.F("module", s).Error("the module is closed", err)
-			})
-		}
-	}
+	return name
 }

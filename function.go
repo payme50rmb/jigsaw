@@ -1,39 +1,44 @@
 package jigsaw
 
 import (
-	"github.com/oklog/run"
 	"github.com/payme50rmb/jigsaw/contract"
-	"github.com/payme50rmb/jigsaw/friendly"
-	"github.com/payme50rmb/jigsaw/pkg/logger"
+	"github.com/payme50rmb/jigsaw/modules"
+	"github.com/payme50rmb/jigsaw/providers"
 	"github.com/spf13/cobra"
 )
 
-func New() contract.Core {
-	return &C{
-		modules: make(map[string]contract.Module),
-		g:       &run.Group{},
-		log:     logger.New("init", "monica"),
-		root:    nil,
+var rootCmd = &cobra.Command{
+	Use:   "jigsaw",
+	Short: "jigsaw is a monorepo management tool",
+}
+
+func New(rooter contract.Rooter, modules ...contract.Module) contract.C {
+	panicIf(rooter.Init())
+	c := &C{rooter: rooter}
+	for _, module := range modules {
+		c.Register(module)
 	}
-}
-
-func Default() contract.Core {
-	c := New()
-	c.Register(friendly.NewSignal(c))
 	return c
 }
 
-func Commandable() contract.Core {
-	c := New()
-	c.Register(friendly.NewSignal(c))
-	c.Register(friendly.NewCobraCommandProvider(c))
-	c.Register(friendly.NewLogger())
-	return c
+func Default() contract.C {
+	return New(
+		providers.NewRunGroup(),
+		modules.NewConfig(),
+		modules.NewLogger(),
+		modules.NewSignal(),
+	)
 }
 
-func CommandableWithRoot(root *cobra.Command) contract.Core {
-	c := New()
-	c.Register(friendly.NewSignal(c))
-	c.Register(friendly.NewCobraCommandProviderWithRoot(c, root))
-	return c
+func Commander(root ...*cobra.Command) contract.C {
+	cmd := rootCmd
+	if len(root) > 0 {
+		cmd = root[0]
+	}
+	return New(
+		providers.NewCommander(cmd),
+		modules.NewConfig(),
+		modules.NewLogger(),
+		modules.NewSignal(),
+	)
 }

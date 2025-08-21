@@ -1,10 +1,10 @@
-package friendly
+package providers
 
 import (
 	"context"
 
 	"github.com/payme50rmb/jigsaw/contract"
-	"github.com/payme50rmb/jigsaw/pkg/logger"
+	logger2 "github.com/payme50rmb/jigsaw/pkg/logger"
 	"github.com/robfig/cron/v3"
 )
 
@@ -13,24 +13,25 @@ type UseCron interface {
 }
 
 type CronProvider struct {
-	c    contract.Core
 	cron *cron.Cron
-	log  logger.Logger
+	log  logger2.Logger
 }
 
-func NewCronProvider(c contract.Core) *CronProvider {
+func NewCronProvider() *CronProvider {
 	return &CronProvider{
-		c:    c,
 		cron: cron.New(cron.WithSeconds()),
-		log:  logger.New(),
+		log:  logger2.New("init", "pkg.providers.CronProvider"),
 	}
 }
 
-func (p *CronProvider) Apply(ctx context.Context) error {
-	for s, module := range p.c.Modules() {
+func (p *CronProvider) Name() contract.ModuleName {
+	return "pkg.providers.CronProvider"
+}
+
+func (p *CronProvider) Apply(c contract.C) error {
+	for _, module := range c.Modules() {
 		if m, ok := module.(UseCron); ok {
 			m.UseCron(p.cron)
-			p.log.F("module", s).Info("cron provider apply module")
 		}
 	}
 	return nil

@@ -8,4 +8,10 @@ The Jigsaw is a modular 12-factor apps.
 
 所有能力都是通过模块注册来实现的.
 
+```go
 
+c := core.New(viperConfigProvider())
+
+c.Register(loggerModule())
+
+```
