@@ -4,47 +4,59 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/payme50rmb/jigsaw/contract"
-	"github.com/payme50rmb/jigsaw/pkg/logger"
 )
 
+var _ contract.Module = (*Signal)(nil)
+var _ contract.Runner = (*Signal)(nil)
+var _ contract.Closer = (*Signal)(nil)
+var _ contract.Applier = (*Signal)(nil)
+var _ contract.Nameable = (*Signal)(nil)
+var _ contract.Sortable = (*Signal)(nil)
+
 type Signal struct {
-	c   contract.C
-	log logger.Logger
+	c    contract.C
+	ch   chan os.Signal
+	once sync.Once
 }
 
 func NewSignal() *Signal {
-	return &Signal{
-		log: logger.New("init", "pkg.modules.signal"),
-	}
+	return &Signal{}
 }
 
 func (m *Signal) Name() contract.ModuleName {
-	return "pkg.modules.signal"
+	return "jigsaw.modules.Signal"
 }
 
 func (m *Signal) Apply(c contract.C) error {
 	m.c = c
+	m.ch = make(chan os.Signal, 1)
 	return nil
 }
 
 func (m *Signal) Run(ctx context.Context) error {
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	signal.Notify(m.ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 	select {
 	case <-ctx.Done():
-		m.log.Info("receive signal from context, shutting down")
 		m.c.Close()
 		return nil
-	case sign := <-ch:
-		m.log.F("signal", sign).Info("receive signal from os, shutting down")
+	case <-m.ch:
 		m.c.Close()
 		return nil
 	}
 }
 
+func (m *Signal) Close() {
+	m.once.Do(func() {
+		signal.Stop(m.ch)
+		close(m.ch)
+	})
+}
+
+// Sort the signal module to the last
 func (m *Signal) Sort() int {
 	return 9999
 }

@@ -5,10 +5,10 @@ import "context"
 type C interface {
 	Runner
 	Closer
-	Initer
-	Applier
 	Modules() []Module
 	Register(module Module)
+	Init() error
+	Apply() error
 }
 
 type Runner interface {
@@ -20,7 +20,7 @@ type Closer interface {
 }
 
 type Initer interface {
-	Init() error
+	Init(C) error
 }
 
 type Applier interface {
