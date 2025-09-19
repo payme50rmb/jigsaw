@@ -41,10 +41,13 @@ func NewModuleWrapperWithNameAndSort(module contract.Module, name contract.Modul
 }
 
 func GetModuleName(module contract.Module) contract.ModuleName {
+	if module == nil {
+		return "<nil>"
+	}
 	if nameable, isNameable := module.(contract.Nameable); isNameable {
 		return nameable.Name()
 	}
-	return contract.ModuleName(reflect.TypeOf(module).Elem().String())
+	return contract.ModuleName(reflect.TypeOf(module).String())
 }
 
 func GetModuleSort(module contract.Module) int {

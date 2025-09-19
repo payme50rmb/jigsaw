@@ -51,8 +51,10 @@ func (m *Signal) Run(ctx context.Context) error {
 
 func (m *Signal) Close() {
 	m.once.Do(func() {
-		signal.Stop(m.ch)
-		close(m.ch)
+		if m.ch != nil {
+			signal.Stop(m.ch)
+			close(m.ch)
+		}
 	})
 }
 
